@@ -15,27 +15,34 @@ entry point.
 |---|---|
 | Config | Baud (110..3M), data 5/6/7/8, stop 1/2, parity (None/Even/Odd/Mark/Space), flow (None/RtsCts/XonXoff) |
 | Line control | DTR / RTS set/clear, BREAK signal (configurable duration) |
-| Modes | Raw byte, line-delimited (terminator), length-prefixed (uint8 / uint16 LE/BE / uint32 LE/BE, optional `includesHeader`) |
-| Subscribe | `bytes` stream, `lines` stream (terminator-buffered, UTF-8 decoded) |
+| Modes | Stand-alone helpers over a transport: `RawMode`, `LineMode` (terminator, size limit), `LengthPrefixedMode` (uint8 / uint16 / uint32, LE/BE, optional `includesHeader`). The adapter itself offers the `bytes` and `lines` streams |
+| Subscribe | `bytes` stream, `lines` stream (terminator-buffered, UTF-8 decoded; invalid bytes make the decoder throw) |
 | Capabilities | `serial.write_bytes` / `write_line` / `read_until` / `set_dtr` / `set_rts` / `send_break` |
 | Transports | `InMemorySerialTransport` (web-safe, tests) · `LibserialportSerialTransport` (production, VM / Flutter desktop / mobile via `lib/native.dart`) |
 
 ## Web-safe quick start (any target)
 
 ```dart
+import 'package:mcp_bundle/mcp_bundle.dart';
 import 'package:mcp_io_serial/mcp_io_serial.dart';
 
-final transport = InMemorySerialTransport();
-final adapter = SerialIoAdapter(
-  deviceId: 'uart-1',
-  portName: '/dev/ttyUSB0',
-  config: const SerialConfig(baudRate: 115200, dataBits: 8),
-  transport: transport,
-);
-await adapter.connect();
+Future<void> main() async {
+  final transport = InMemorySerialTransport();
+  final adapter = SerialIoAdapter(
+    deviceId: 'uart-1',
+    portName: '/dev/ttyUSB0',
+    config: const SerialConfig(baudRate: 115200, dataBits: 8),
+    transport: transport,
+  );
+  await adapter.connect();
 
-final stream = adapter.subscribe(const TopicSpec(uri: 'lines'));
-stream.listen((env) => print(env.payload.value));
+  final stream = adapter.subscribe(
+    const TopicSpec(uri: 'lines', mode: TopicMode.continuous),
+  );
+  stream.listen((env) {
+    final line = env.payload.value;
+  });
+}
 ```
 
 ## Production (libserialport via FFI)
@@ -46,28 +53,37 @@ Flutter mobile. The host system must have libserialport installed
 prebuilt `libserialport.dll` for Windows).
 
 ```dart
+import 'package:mcp_bundle/mcp_bundle.dart';
 import 'package:mcp_io_serial/mcp_io_serial.dart';
 import 'package:mcp_io_serial/native.dart';
 
-final transport = LibserialportSerialTransport();
-final adapter = SerialIoAdapter(
-  deviceId: 'uart-1',
-  portName: '/dev/ttyUSB0',         // 'COM3' on Windows
-  config: const SerialConfig(baudRate: 9600, parity: SerialParity.even),
-  transport: transport,
-);
-await adapter.connect();
+Future<void> main() async {
+  final transport = LibserialportSerialTransport();
+  final adapter = SerialIoAdapter(
+    deviceId: 'uart-1',
+    portName: '/dev/ttyUSB0', // 'COM3' on Windows
+    config: const SerialConfig(baudRate: 9600, parity: SerialParity.even),
+    transport: transport,
+  );
+  await adapter.connect();
 
-await adapter.execute(const Command(
-  action: 'serial.write_line',
-  target: '',
-  args: {'line': 'AT+VERSION'},
-));
+  await adapter.execute(const Command(
+    action: 'serial.write_line',
+    target: '',
+    args: {'line': 'AT+VERSION'},
+  ));
+}
 ```
 
 The capability set covers control-line ops (`serial.set_dtr`,
 `serial.set_rts`, `serial.send_break`) — the production transport
-forwards these to the corresponding `libserialport` calls.
+forwards these to the corresponding `libserialport` calls. A transport that was closed cannot be opened again.
+
+## Learn more
+
+- **Samples** — runnable examples: [github.com/makemind-academy](https://github.com/makemind-academy)
+- **Lessons** — step-by-step courses: [academy.makemind.dev](https://academy.makemind.dev)
+- **Magazine** — articles and case studies: [makemind.dev](https://makemind.dev)
 
 ## License
 
